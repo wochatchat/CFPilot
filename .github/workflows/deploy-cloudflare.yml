@@ -1,0 +1,54 @@
+name: Deploy Cfpilot to Cloudflare Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cfpilot-cloudflare-pages
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  CONTROL_PROJECT: x6iamwly
+  DATA_PROJECT: wn40a1d27
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Worker bundles
+        run: npm run build -w @cfpilot/worker-core
+
+      - name: Prepare Pages Advanced Mode bundles
+        run: |
+          rm -rf .cf-pages
+          mkdir -p .cf-pages/control .cf-pages/data
+          cp packages/worker-core/dist/control.js .cf-pages/control/_worker.js
+          cp packages/worker-core/dist/dataplane.js .cf-pages/data/_worker.js
+
+      - name: Deploy data plane
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler pages deploy .cf-pages/data --project-name "$DATA_PROJECT" --branch main
+
+      - name: Deploy control plane
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler pages deploy .cf-pages/control --project-name "$CONTROL_PROJECT" --branch main
